@@ -151,7 +151,7 @@ public class SimulationTests
     [Fact]
     public void TwoAmoebasInReachOfOnePlantConsumeItOnlyOnce()
     {
-        var simulation = CreateWorldWithTwoNeighbors(plantCount: 1);
+        var simulation = CreateWorldWithNeighbors(plantCount: 1);
 
         simulation.Step();
 
@@ -187,10 +187,52 @@ public class SimulationTests
         Assert.Equal(targeted, amoeba.Target == plant.Location);
     }
 
-    [Fact]
-    public void TwoFedNeighborsProduceOneBroodAndResetTheirFoodCounts()
+    [Theory]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void FedNeighborsProduceOneBroodAndResetOnlyTheMatingPairFoodCounts(int amoebaCount)
     {
-        var simulation = CreateWorldWithTwoNeighbors(plantCount: 0);
+        var simulation = CreateWorldWithNeighbors(plantCount: 0, amoebaCount: amoebaCount);
+        var originalAmoebas = simulation.Amoebas.ToArray();
+        foreach (var amoeba in originalAmoebas)
+        {
+            amoeba.NumberOfOffspring = 2;
+            amoeba.PlantsEaten = amoeba.FoodNeededToReproduce;
+        }
+
+        simulation.Step();
+
+        // The first pair mates. A third fed neighbor must not trigger another brood.
+        Assert.Equal(amoebaCount + 2, simulation.Amoebas.Count);
+        Assert.All(originalAmoebas, amoeba => Assert.Contains(amoeba, simulation.Amoebas));
+        Assert.All(originalAmoebas.Take(2), parent => Assert.Equal(0, parent.PlantsEaten));
+        Assert.All(originalAmoebas.Skip(2), amoeba =>
+            Assert.Equal(amoeba.FoodNeededToReproduce, amoeba.PlantsEaten));
+        Assert.All(simulation.Amoebas, a => Assert.True(a.Id.IsAssigned));
+        Assert.Equal(amoebaCount + 2, simulation.Amoebas.Select(a => a.Id).Distinct().Count());
+    }
+
+    [Fact]
+    public void AmoebaReachingItsLifespanCannotConsumeAPlant()
+    {
+        var simulation = CreateWorldWithNeighbors(
+            plantCount: 1, amoebaCount: 1, expireOnFirstStep: true);
+        var amoeba = Assert.Single(simulation.Amoebas);
+        var plant = Assert.Single(simulation.Plants);
+
+        simulation.Step();
+
+        Assert.False(amoeba.IsAlive);
+        Assert.Empty(simulation.Amoebas);
+        Assert.Equal(0, amoeba.PlantsEaten);
+        Assert.False(plant.Eaten);
+        Assert.Same(plant, Assert.Single(simulation.Plants));
+    }
+
+    [Fact]
+    public void FedNeighborsReachingTheirLifespanCannotReproduce()
+    {
+        var simulation = CreateWorldWithNeighbors(plantCount: 0, expireOnFirstStep: true);
         var parents = simulation.Amoebas.ToArray();
         foreach (var parent in parents)
         {
@@ -200,14 +242,12 @@ public class SimulationTests
 
         simulation.Step();
 
-        Assert.Equal(4, simulation.Amoebas.Count);
+        Assert.Empty(simulation.Amoebas);
         Assert.All(parents, parent =>
         {
-            Assert.Contains(parent, simulation.Amoebas);
-            Assert.Equal(0, parent.PlantsEaten);
+            Assert.False(parent.IsAlive);
+            Assert.Equal(parent.FoodNeededToReproduce, parent.PlantsEaten);
         });
-        Assert.All(simulation.Amoebas, a => Assert.True(a.Id.IsAssigned));
-        Assert.Equal(4, simulation.Amoebas.Select(a => a.Id).Distinct().Count());
     }
 
     private static AmoebaSimulation CreateWorldWithPlantAtOffset(int offsetX, int offsetY)
@@ -233,19 +273,25 @@ public class SimulationTests
         return simulation;
     }
 
-    private static AmoebaSimulation CreateWorldWithTwoNeighbors(int plantCount)
+    private static AmoebaSimulation CreateWorldWithNeighbors(
+        int plantCount, int amoebaCount = 2, bool expireOnFirstStep = false)
     {
-        var simulation = new AmoebaSimulation(new AmoebaSimConfig
+        var config = new AmoebaSimConfig
         {
             RandomSeed = 97,
             WorldWidth = 25,
             WorldHeight = 20,
-            InitialAmoebaCount = 2,
+            InitialAmoebaCount = amoebaCount,
             InitialPlantCount = plantCount
-        });
+        };
+        if (expireOnFirstStep)
+            config = config with { AmoebaLifeSpan = config.FixedStep };
+
+        var simulation = new AmoebaSimulation(config);
         // Each organism's reach covers the world, regardless of where it spawns.
         foreach (var amoeba in simulation.Amoebas)
         {
+            amoeba.Speed = 0;
             amoeba.R = 40;
             amoeba.ViewDistance = 100;
         }
