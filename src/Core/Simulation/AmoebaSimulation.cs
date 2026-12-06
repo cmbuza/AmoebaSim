@@ -1,5 +1,6 @@
 ﻿using AmoebaSim.Core.Organisms;
 using AmoebaSim.Core.Spatial;
+using Microsoft.VisualBasic;
 using System;
 using System.Collections.Generic;
 using System.Numerics;
@@ -85,74 +86,72 @@ namespace AmoebaSim.Core.Simulation
                 _advanceAccumulator -= Config.FixedStep;
             }
         }
-
+                
         public void Step()
         {
             double elapsed = Config.FixedStep.TotalSeconds;
             int iwp = 0, iwo = 0;
 
+            // Update and move living amoebas.
+            foreach (Amoeba a in _amoebas)
+                if(a.IsAlive)
+                    a.Update(elapsed, _context);
+
+            // Remove those that died.
+            _amoebas.RemoveAll(Amoeba.IsNotAlive);
+
+            // Prepare the interaction search and resolve interactions.
             List<Amoeba> newOrganisms = new List<Amoeba>();
 
             foreach (Amoeba o in _amoebas)
             {
-                try
+
+                if (o.IsInHeat)
                 {
-
-                    if (o.IsAlive)
+                    foreach (Amoeba org in _amoebas)
                     {
-                        o.Update(elapsed, _context);
+                        if (org == o) continue;
+                        if (!org.IsInHeat) continue;
 
-                        if (o.IsInHeat)
-                        {
-                            foreach (Amoeba org in _amoebas)
-                            {
-                                if (!org.IsAlive) continue;
-                                if (org == o) continue;
-                                if (!org.IsInHeat) continue;
+                        iwo = o.InteractsWithOrganism(org, _context);
+                        if (iwo == 0) continue;
 
-                                iwo = o.InteractsWithOrganism(org, _context);
-                                if (iwo == 0) continue;
-
-                                if (iwo == 1)
-                                    o.Target = new Core.Primitives.Point(org.X, org.Y);
-                                else
-                                {
-                                    o.PlantsEaten = 0;
-                                    org.PlantsEaten = 0;
-                                    newOrganisms.AddRange(o.Reproduce(org, _context));
-                                }
-                            }
-                        }
+                        if (iwo == 1)
+                            o.Target = new Core.Primitives.Point(org.X, org.Y);
                         else
                         {
-                            foreach (Plant p in _plants)
-                            {
-                                if (p.Eaten) continue;
-
-                                iwp = o.InteractsWithPlant(p, _context);
-                                if (iwp == 0) continue;
-
-                                if (iwp == 1)
-                                    o.Target = p.Location;
-                                else
-                                {
-                                    p.Eaten = true;
-                                    o.PlantsEaten++;
-                                }
-                            }
+                            o.PlantsEaten = 0;
+                            org.PlantsEaten = 0;
+                            newOrganisms.AddRange(o.Reproduce(org, _context));
+                            break;
                         }
                     }
                 }
-                catch (InvalidOperationException ioe)
+                else
                 {
-                    System.Diagnostics.Debug.WriteLine(ioe);
+                    foreach (Plant p in _plants)
+                    {
+                        if (p.Eaten) continue;
+
+                        iwp = o.InteractsWithPlant(p, _context);
+                        if (iwp == 0) continue;
+
+                        if (iwp == 1)
+                            o.Target = p.Location;
+                        else
+                        {
+                            p.Eaten = true;
+                            o.PlantsEaten++;
+                        }
+                    }
                 }
             }
 
-            _amoebas.RemoveAll(Amoeba.IsNotAlive);
+            // Apply births and remove consumed plants.
             _amoebas.AddRange(newOrganisms);
             _plants.RemoveAll(Plant.IsEaten);
 
+            // Grow plants and advance the tick.
             _plantGrowAccumulator += elapsed;
 
             if (_plantGrowAccumulator >= Config.PlantGrowthInterval.TotalSeconds)
