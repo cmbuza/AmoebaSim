@@ -1,4 +1,6 @@
-﻿namespace AmoebaSim.Core.Spatial
+﻿using System.Runtime.InteropServices;
+
+namespace AmoebaSim.Core.Spatial
 {
 
     public sealed class SpatialHash<T>
@@ -43,6 +45,20 @@
 
                 cell.Add(entity);
             }
+        }
+
+        // Core implementation: works with arrays, stackalloc, slices, and Lists
+        // ReadOnlySpan compiles down to raw pointer math, avoiding heap allocations
+        public void AddAll<TEntity>(ReadOnlySpan<TEntity> entities) where TEntity : T
+        {
+            for (int i = 0; i < entities.Length; i++)
+                this.Add(entities[i]);
+        }
+
+        // Convenience overload for standard List<T> collections
+        public void AddAll<TEntity>(List<TEntity> entities) where TEntity : T
+        {
+            AddAll(CollectionsMarshal.AsSpan(entities));
         }
 
         public void Query(

@@ -122,6 +122,9 @@ namespace AmoebaSim.Core.Organisms
 
         public SpatialBounds Bounds => SpatialBounds.Around(Position, Radius);
 
+        public SpatialBounds PerceptionBounds => SpatialBounds.Around(Position,
+            Math.Max(Radius, Math.Max(ViewDistance, SmellDistance)));
+
         public SpatialEntityKind Kind => SpatialEntityKind.Amoeba;
 
         #endregion
@@ -255,7 +258,7 @@ namespace AmoebaSim.Core.Organisms
             if (vec.Length() <= ViewDistance + p.Radius)
             {
                 ret++; //1 means the plant can be seen
-                if (vec.Length() <= R + p.Radius)
+                if (vec.Length() <= Radius + p.Radius)
                     ret++; //2 means the plant is being touched
             }
 
@@ -268,20 +271,20 @@ namespace AmoebaSim.Core.Organisms
 
             int ret = 0; //0 means no interaction
 
-            if (vec.Length() > ViewDistance + o.R
-                && vec.Length() <= SmellDistance + o.SmellDistance)
+            if (vec.Length() > ViewDistance + o.Radius
+                && vec.Length() <= SmellDistance + o.Radius)
             {
                 Random r = context.Random;
-                int num = r.Next(SmellDistance + o.SmellDistance);
+                int num = r.Next(SmellDistance);
                 if (num > vec.Length())
                     if (r.Next(5) == 1)
                         return 1;
             }
 
-            if (vec.Length() <= ViewDistance + o.R)
+            if (vec.Length() <= ViewDistance + o.Radius)
             {
                 ret++; //1 means the organism can be seen
-                if (vec.Length() <= R + o.R)
+                if (vec.Length() <= Radius + o.Radius)
                     ret++; //2 means the organism is being touched
             }
 

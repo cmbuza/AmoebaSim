@@ -29,8 +29,19 @@ namespace AmoebaSim.Core.Simulation
 
         SpatialHash<ISpatialEntity> _spatialIndex;
 
+        internal enum InteractionSearchMode
+        {
+            BruteForce,
+            SpatialHash
+        }
+
+        InteractionSearchMode _searchMode;
 
         public AmoebaSimulation(AmoebaSimConfig config)
+            : this(config, InteractionSearchMode.SpatialHash) // Normal callers use SpatialHash
+        { }
+
+        internal AmoebaSimulation(AmoebaSimConfig config, InteractionSearchMode searchMode)
         {
             ArgumentNullException.ThrowIfNull(config);
 
@@ -39,6 +50,7 @@ namespace AmoebaSim.Core.Simulation
             Config = config;
             _context = new AmoebaSimContext(config);
             _spatialIndex = new SpatialHash<ISpatialEntity>(Config.SpatialCellSize);
+            _searchMode = searchMode; // Offers option to use original brute force code
 
             Reset();
         }
@@ -86,7 +98,37 @@ namespace AmoebaSim.Core.Simulation
                 _advanceAccumulator -= Config.FixedStep;
             }
         }
-                
+        private void PrepareInteractionSearch()
+        {
+            _spatialIndex.Clear();
+            _spatialIndex.AddAll(_amoebas);
+            _spatialIndex.AddAll(_plants);
+        }
+
+        private readonly List<ISpatialEntity> _queryResults = [];
+
+        private IEnumerable<Amoeba> GetMateCandidates(Amoeba o)
+        {
+            if(_searchMode == InteractionSearchMode.SpatialHash)
+            {
+                List<ISpatialEntity> results = new List<ISpatialEntity>();
+                _spatialIndex.Query(o.PerceptionBounds, SpatialEntityKind.Amoeba, _queryResults, o.Id);
+                return _queryResults.Cast<Amoeba>();
+            }
+            return _amoebas;
+        }
+
+        private IEnumerable<Plant> GetPlantCandidates(Amoeba o)
+        {
+            if (_searchMode == InteractionSearchMode.SpatialHash)
+            {
+                List<ISpatialEntity> results = new List<ISpatialEntity>();
+                _spatialIndex.Query(o.PerceptionBounds, SpatialEntityKind.Plant, _queryResults, o.Id);
+                return _queryResults.Cast<Plant>();
+            }
+            return _plants;
+        }
+
         public void Step()
         {
             double elapsed = Config.FixedStep.TotalSeconds;
@@ -100,6 +142,9 @@ namespace AmoebaSim.Core.Simulation
             // Remove those that died.
             _amoebas.RemoveAll(Amoeba.IsNotAlive);
 
+            // Build search structure(s) if applicable
+            PrepareInteractionSearch();
+
             // Prepare the interaction search and resolve interactions.
             List<Amoeba> newOrganisms = new List<Amoeba>();
 
@@ -108,7 +153,7 @@ namespace AmoebaSim.Core.Simulation
 
                 if (o.IsInHeat)
                 {
-                    foreach (Amoeba org in _amoebas)
+                    foreach (Amoeba org in GetMateCandidates(o))
                     {
                         if (org == o) continue;
                         if (!org.IsInHeat) continue;
@@ -129,7 +174,7 @@ namespace AmoebaSim.Core.Simulation
                 }
                 else
                 {
-                    foreach (Plant p in _plants)
+                    foreach (Plant p in GetPlantCandidates(o))
                     {
                         if (p.Eaten) continue;
 
