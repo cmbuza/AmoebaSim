@@ -1,4 +1,18 @@
-# Spatial query benchmarks
+# Spatial interaction benchmarks
+
+Run these commands from the repository root with the .NET 10 SDK, in Release with the debugger detached. Use the full simulation benchmarks for application performance and the snapshot benchmarks to isolate spatial query costs. Timings are machine-specific and do not gate CI.
+
+## Full simulation ticks
+
+```sh
+dotnet run -c Release --project Benchmarks -- --filter '*SimulationStepBenchmarks*'
+```
+
+Each iteration starts a fresh simulation with seed 7523 and runs 16 consecutive calls to `Step()`. Initial amoeba/plant counts are 3/25, 100/1,000 and 1,000/10,000. Growth runs every eight ticks so each batch includes two growth cycles. Food can disappear and populations can change during the batch. Setup checks that both modes produce the same ordered state after every tick.
+
+BenchmarkDotNet excludes world construction and validation from timing. Rebuilding the index, movement, interaction logic, random draws, births and removals are included. `OperationsPerInvoke` normalizes time and allocated bytes **per tick**. The ratio uses brute force as the baseline. Gen0/1/2 columns, when present, show collections per 1,000 ticks. Small worlds can give short, noisy measurements. Check the error and iteration warnings before interpreting small differences.
+
+## Snapshot queries
 
 These benchmarks measure the cost of finding potential plant or mate interactions for one fixed snapshot of a world. One operation runs one query per amoeba. The same queries, entity bounds and result ordering are used for all three methods.
 
@@ -8,9 +22,7 @@ These benchmarks measure the cost of finding potential plant or mate interaction
 | `QueryBuiltHash` | Query an already-populated Core `SpatialHash`. Its traversal, deduplication, bounds checks and result sorting are timed. |
 | `RebuildAndQuery` | Clear the existing hash, insert every amoeba and plant, then run the same batch of queries. Use this row to assess the cost of rebuilding once per tick. |
 
-## Running from the repository root
-
-With the .NET 10 SDK, verify every fixture and print candidate counts in CSV form.
+Verify every snapshot fixture and print candidate counts in CSV form.
 
 ```sh
 dotnet run -c Release --project Benchmarks -- --validate
@@ -25,12 +37,12 @@ dotnet run -c Release --project Benchmarks -- --job short --filter '*CellSize: 1
 Replace `Default` with `Medium`, `Large` or `LargeSpread` to compare population sizes. The full 108-case run uses BenchmarkDotNet's default measurement settings.
 
 ```sh
-dotnet run -c Release --project Benchmarks -- --filter '*'
+dotnet run -c Release --project Benchmarks -- --filter '*SpatialQueryBenchmarks*'
 ```
 
-Run timings manually in Release with the debugger detached. BenchmarkDotNet writes reports to `BenchmarkDotNet.Artifacts/results/`. Compare methods within the same world, target and cell size. `Mean` and `Allocated` are per batch. A time `Ratio` of 0.25 means four times the baseline throughput. The linear scan repeats for each cell size to supply each group with its own baseline.
+BenchmarkDotNet writes reports to `BenchmarkDotNet.Artifacts/results/`. Compare methods within the same world, target and cell size. `Mean` and `Allocated` are per batch. A time `Ratio` of 0.25 means four times the baseline throughput. The linear scan repeats for each cell size to supply each group with its own baseline.
 
-## Workloads
+### Snapshot workloads
 
 Setup freezes positions and body bounds from a headless Core world initialized with seed 7523. Every world is measured for both food and mate searches at cell sizes 50, 100 and 200.
 
@@ -45,7 +57,7 @@ Setup freezes positions and body bounds from a headless Core world initialized w
 
 Both searches use Core's `PerceptionBounds`, a square covering the observer's body radius, sight and smell. The clustered snapshot centers that square on the transformed position. Target bounds already include each target's body radius. Mate queries exclude the observer and include all other matching amoebas, regardless of mating eligibility. Each path reuses a result list and consumes its count and ordered IDs in a checksum. The scan here tests bounding boxes. Core's brute-force `Step()` instead passes the whole target list to the interaction logic.
 
-## Reading the validation counts
+### Reading the validation counts
 
 Setup compares the hash with the linear scan for each observer before timing. The standalone `--validate` command also compares the checksums for all three methods across all 36 parameter combinations and prints totals per batch.
 
