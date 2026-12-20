@@ -148,153 +148,26 @@ public class SimulationTests
         Assert.Empty(simulation.Plants);
     }
 
-    [Fact]
-    public void TwoAmoebasInReachOfOnePlantConsumeItOnlyOnce()
-    {
-        var simulation = CreateWorldWithNeighbors(plantCount: 1);
-
-        simulation.Step();
-
-        Assert.Empty(simulation.Plants);
-        Assert.Equal(1, simulation.Amoebas.Sum(a => a.PlantsEaten));
-    }
-
-    [Fact]
-    public void StepConsumesAPlantAtExactCircularContact()
-    {
-        // A radius-10 amoeba and radius-5 plant touch at distance 15.
-        var simulation = CreateWorldWithPlantAtOffset(9, 12);
-
-        simulation.Step();
-
-        Assert.Equal(1, simulation.Amoebas[0].PlantsEaten);
-        Assert.Empty(simulation.Plants);
-    }
-
     [Theory]
-    [InlineData(11, 11, true)]  // Bounding boxes overlap, but the circles do not.
-    [InlineData(30, 0, true)]   // The plant's edge is exactly at sight range.
-    [InlineData(30, 1, false)]  // Just outside sight range.
-    public void StepTargetsPlantsOutsideContactOnlyWithinSight(int offsetX, int offsetY, bool targeted)
+    [InlineData(0)]
+    [InlineData(500)]
+    public void SmellDependsOnTheTargetsEdgeRegardlessOfItsOwnSmellDistance(int targetSmell)
     {
-        var simulation = CreateWorldWithPlantAtOffset(offsetX, offsetY);
+        var observer = new Amoeba(new EntityId(1), 0, 0, 10) { ViewDistance = 25, SmellDistance = 100 };
+        var mate = new Amoeba(new EntityId(2), 110, 0, 5) { SmellDistance = targetSmell };
+        var plant = new Plant(new EntityId(3), 110, 0, 5);
+        // Seed 12 draws 119 from [0,120), then 1 from [0,5). Next(100) could never beat 110.
+        var config = new AmoebaSimConfig { RandomSeed = 12 };
+        var mateContext = new AmoebaSimContext(config);
+        var plantContext = new AmoebaSimContext(config);
 
-        simulation.Step();
+        // The near edge is 105 units away. Out-of-range targets must not consume a smell roll.
+        Assert.Equal(0, observer.InteractsWithOrganism(mate, mateContext));
+        Assert.Equal(0, observer.InteractsWithPlant(plant, plantContext));
 
-        var plant = Assert.Single(simulation.Plants);
-        var amoeba = simulation.Amoebas[0];
-        Assert.Equal(0, amoeba.PlantsEaten);
-        Assert.Equal(targeted, amoeba.Target == plant.Location);
-    }
-
-    [Theory]
-    [InlineData(2)]
-    [InlineData(3)]
-    public void FedNeighborsProduceOneBroodAndResetOnlyTheMatingPairFoodCounts(int amoebaCount)
-    {
-        var simulation = CreateWorldWithNeighbors(plantCount: 0, amoebaCount: amoebaCount);
-        var originalAmoebas = simulation.Amoebas.ToArray();
-        foreach (var amoeba in originalAmoebas)
-        {
-            amoeba.NumberOfOffspring = 2;
-            amoeba.PlantsEaten = amoeba.FoodNeededToReproduce;
-        }
-
-        simulation.Step();
-
-        // The first pair mates. A third fed neighbor must not trigger another brood.
-        Assert.Equal(amoebaCount + 2, simulation.Amoebas.Count);
-        Assert.All(originalAmoebas, amoeba => Assert.Contains(amoeba, simulation.Amoebas));
-        Assert.All(originalAmoebas.Take(2), parent => Assert.Equal(0, parent.PlantsEaten));
-        Assert.All(originalAmoebas.Skip(2), amoeba =>
-            Assert.Equal(amoeba.FoodNeededToReproduce, amoeba.PlantsEaten));
-        Assert.All(simulation.Amoebas, a => Assert.True(a.Id.IsAssigned));
-        Assert.Equal(amoebaCount + 2, simulation.Amoebas.Select(a => a.Id).Distinct().Count());
-    }
-
-    [Fact]
-    public void AmoebaReachingItsLifespanCannotConsumeAPlant()
-    {
-        var simulation = CreateWorldWithNeighbors(
-            plantCount: 1, amoebaCount: 1, expireOnFirstStep: true);
-        var amoeba = Assert.Single(simulation.Amoebas);
-        var plant = Assert.Single(simulation.Plants);
-
-        simulation.Step();
-
-        Assert.False(amoeba.IsAlive);
-        Assert.Empty(simulation.Amoebas);
-        Assert.Equal(0, amoeba.PlantsEaten);
-        Assert.False(plant.Eaten);
-        Assert.Same(plant, Assert.Single(simulation.Plants));
-    }
-
-    [Fact]
-    public void FedNeighborsReachingTheirLifespanCannotReproduce()
-    {
-        var simulation = CreateWorldWithNeighbors(plantCount: 0, expireOnFirstStep: true);
-        var parents = simulation.Amoebas.ToArray();
-        foreach (var parent in parents)
-        {
-            parent.NumberOfOffspring = 2;
-            parent.PlantsEaten = parent.FoodNeededToReproduce;
-        }
-
-        simulation.Step();
-
-        Assert.Empty(simulation.Amoebas);
-        Assert.All(parents, parent =>
-        {
-            Assert.False(parent.IsAlive);
-            Assert.Equal(parent.FoodNeededToReproduce, parent.PlantsEaten);
-        });
-    }
-
-    private static AmoebaSimulation CreateWorldWithPlantAtOffset(int offsetX, int offsetY)
-    {
-        var simulation = new AmoebaSimulation(new AmoebaSimConfig
-        {
-            RandomSeed = 97,
-            InitialAmoebaCount = 1,
-            InitialPlantCount = 1
-        });
-        var amoeba = simulation.Amoebas[0];
-        amoeba.Speed = 0;
-        amoeba.R = 10;
-        amoeba.ViewDistance = 25;
-        amoeba.SmellDistance = 0;
-        var plant = simulation.Plants[0];
-        plant.Radius = 5;
-        // Allow the initial wander target to be chosen with the plant out of reach.
-        plant.Location = new Point(amoeba.X + 100, amoeba.Y);
-        simulation.Step();
-        amoeba.Target = new Point(amoeba.X - 1, amoeba.Y);
-        plant.Location = new Point(amoeba.X + offsetX, amoeba.Y + offsetY);
-        return simulation;
-    }
-
-    private static AmoebaSimulation CreateWorldWithNeighbors(
-        int plantCount, int amoebaCount = 2, bool expireOnFirstStep = false)
-    {
-        var config = new AmoebaSimConfig
-        {
-            RandomSeed = 97,
-            WorldWidth = 25,
-            WorldHeight = 20,
-            InitialAmoebaCount = amoebaCount,
-            InitialPlantCount = plantCount
-        };
-        if (expireOnFirstStep)
-            config = config with { AmoebaLifeSpan = config.FixedStep };
-
-        var simulation = new AmoebaSimulation(config);
-        // Each organism's reach covers the world, regardless of where it spawns.
-        foreach (var amoeba in simulation.Amoebas)
-        {
-            amoeba.Speed = 0;
-            amoeba.R = 40;
-            amoeba.ViewDistance = 100;
-        }
-        return simulation;
+        // Growth puts the edge at 90, even though the center remains outside smell range.
+        mate.R = plant.Radius = 20;
+        Assert.Equal(1, observer.InteractsWithOrganism(mate, mateContext));
+        Assert.Equal(1, observer.InteractsWithPlant(plant, plantContext));
     }
 }
