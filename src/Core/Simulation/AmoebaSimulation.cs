@@ -27,7 +27,7 @@ namespace AmoebaSim.Core.Simulation
 
         public bool IsExtinct => _amoebas.Count == 0;
 
-        SpatialHash<ISpatialEntity> _spatialIndex;
+        private readonly SpatialHash<ISpatialEntity> _spatialIndex;
 
         internal enum InteractionSearchMode
         {
@@ -35,7 +35,7 @@ namespace AmoebaSim.Core.Simulation
             SpatialHash
         }
 
-        InteractionSearchMode _searchMode;
+        private readonly InteractionSearchMode _searchMode;
 
         public AmoebaSimulation(AmoebaSimConfig config)
             : this(config, InteractionSearchMode.SpatialHash) // Normal callers use SpatialHash
@@ -100,9 +100,12 @@ namespace AmoebaSim.Core.Simulation
         }
         private void PrepareInteractionSearch()
         {
-            _spatialIndex.Clear();
-            _spatialIndex.AddAll(_amoebas);
-            _spatialIndex.AddAll(_plants);
+            if (_searchMode == InteractionSearchMode.SpatialHash)
+            {
+                _spatialIndex.Clear();
+                _spatialIndex.AddAll(_amoebas);
+                _spatialIndex.AddAll(_plants);
+            }
         }
 
         private readonly List<ISpatialEntity> _queryResults = [];
@@ -111,7 +114,6 @@ namespace AmoebaSim.Core.Simulation
         {
             if(_searchMode == InteractionSearchMode.SpatialHash)
             {
-                List<ISpatialEntity> results = new List<ISpatialEntity>();
                 _spatialIndex.Query(o.PerceptionBounds, SpatialEntityKind.Amoeba, _queryResults, o.Id);
                 return _queryResults.Cast<Amoeba>();
             }
@@ -122,7 +124,6 @@ namespace AmoebaSim.Core.Simulation
         {
             if (_searchMode == InteractionSearchMode.SpatialHash)
             {
-                List<ISpatialEntity> results = new List<ISpatialEntity>();
                 _spatialIndex.Query(o.PerceptionBounds, SpatialEntityKind.Plant, _queryResults, o.Id);
                 return _queryResults.Cast<Plant>();
             }

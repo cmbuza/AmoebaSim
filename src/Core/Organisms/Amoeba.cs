@@ -275,7 +275,7 @@ namespace AmoebaSim.Core.Organisms
                 && vec.Length() <= SmellDistance + o.Radius)
             {
                 Random r = context.Random;
-                int num = r.Next(SmellDistance);
+                int num = r.Next(SmellDistance + o.Radius);
                 if (num > vec.Length())
                     if (r.Next(5) == 1)
                         return 1;
