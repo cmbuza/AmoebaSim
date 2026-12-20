@@ -46,11 +46,6 @@ public class SimulationTests
         };
         var stepped = new AmoebaSimulation(config);
         var advanced = new AmoebaSimulation(config);
-        var amoebaState = (Amoeba a) => new
-        {
-            a.Id, a.Position, a.Target, a.Direction, a.PlantsEaten, a.R, a.Speed,
-            a.ViewDistance, a.SmellDistance, a.NumberOfOffspring, a.FoodNeededToReproduce
-        };
 
         for (int second = 0; second < 16; second++)
         {
@@ -61,9 +56,7 @@ public class SimulationTests
             advanced.Advance(TimeSpan.FromMilliseconds(625));
 
             Assert.Equal(4L * (second + 1), advanced.Tick);
-            Assert.Equal(stepped.Amoebas.Select(amoebaState), advanced.Amoebas.Select(amoebaState));
-            Assert.Equal(stepped.Plants.Select(p => (p.Id, p.Location, p.Radius)),
-                         advanced.Plants.Select(p => (p.Id, p.Location, p.Radius)));
+            SimulationParityTests.AssertEquivalent(stepped, advanced);
         }
     }
 
