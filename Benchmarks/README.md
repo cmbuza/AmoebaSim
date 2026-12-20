@@ -43,7 +43,7 @@ Setup freezes positions and body bounds from a headless Core world initialized w
 | Clustered | 100 / 1,000 | Medium's seeded positions compressed into the central quarter of each axis. |
 | LongRange | 100 / 1,000 | Medium's positions with sight and smell distances set to 500. |
 
-Food searches use the greater of the observer's sight and smell distances. Mate searches treat all other amoebas as eligible and use a conservative square extending to the greater of sight or observer smell plus maximum partner smell. This accounts for Core's two-organism smell rule. Target bounds already include the target's body radius. Each path reuses a result list and consumes its count and ordered IDs in a checksum. The benchmark measures spatial candidate selection. Movement, exact circular interaction tests, RNG during interactions and reproduction belong to a full simulation benchmark.
+Both searches use Core's `PerceptionBounds`, a square covering the observer's body radius, sight and smell. The clustered snapshot centers that square on the transformed position. Target bounds already include each target's body radius. Mate queries exclude the observer and include all other matching amoebas, regardless of mating eligibility. Each path reuses a result list and consumes its count and ordered IDs in a checksum. The scan here tests bounding boxes. Core's brute-force `Step()` instead passes the whole target list to the interaction logic.
 
 ## Reading the validation counts
 

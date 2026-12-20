@@ -58,15 +58,17 @@ internal sealed class SpatialWorkload
         _kind = target == SearchTarget.Food ? SpatialEntityKind.Plant : SpatialEntityKind.Amoeba;
         _targets = target == SearchTarget.Food ? _plants : _amoebas;
         _queries = new Query[_amoebas.Length];
-        int maxPartnerSmell = world == WorldScenario.LongRange ? 500 : simulation.Amoebas.Max(a => a.SmellDistance);
         for (int i = 0; i < _queries.Length; i++)
         {
             var amoeba = simulation.Amoebas[i];
-            int view = world == WorldScenario.LongRange ? 500 : amoeba.ViewDistance;
-            int smell = world == WorldScenario.LongRange ? 500 : amoeba.SmellDistance;
-            // Core's mate interaction can depend on the sum of both smell distances.
-            int radius = Math.Max(view, target == SearchTarget.Mate ? smell + maxPartnerSmell : smell);
-            _queries[i] = new Query(SpatialBounds.Around(_amoebas[i].Position, radius), amoeba.Id);
+            if (world == WorldScenario.LongRange)
+                amoeba.ViewDistance = amoeba.SmellDistance = 500;
+
+            // The clustered snapshot moves the observer as well as its targets.
+            var area = amoeba.PerceptionBounds;
+            if (world == WorldScenario.Clustered)
+                area = SpatialBounds.Around(_amoebas[i].Position, area.MaxX - amoeba.X);
+            _queries[i] = new Query(area, amoeba.Id);
         }
 
         _hash = new SpatialHash<Entity>(cellSize);
