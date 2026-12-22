@@ -6,6 +6,12 @@ internal static class Program
 {
     private static int Main(string[] args)
     {
+        if (args is ["--crossover"])
+        {
+            CrossoverSweep.Run(Console.Out, Console.Error);
+            return 0;
+        }
+
         if (args is ["--validate"])
         {
             Console.WriteLine("World,Target,CellSize,LinearBoundsChecks,HashBoundsChecks,ReturnedCandidates");
