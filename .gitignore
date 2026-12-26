@@ -482,3 +482,5 @@ $RECYCLE.BIN/
 
 # Vim temporary swap files
 *.swp
+/AdHocFeatureList.txt
+/mdh45paauykf1.jpg

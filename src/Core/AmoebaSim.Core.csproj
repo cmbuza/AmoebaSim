@@ -6,4 +6,9 @@
     <Nullable>enable</Nullable>
   </PropertyGroup>
 
+  <ItemGroup>
+    <InternalsVisibleTo Include="AmoebaSim.Tests" />
+    <InternalsVisibleTo Include="AmoebaSim.Benchmarks" />
+  </ItemGroup>
+
 </Project>

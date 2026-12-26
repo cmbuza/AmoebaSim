@@ -2,11 +2,14 @@
 using System.Collections.Generic;
 using System.Linq;
 using System.Text;
-using Microsoft.Xna.Framework;
 using System.Timers;
+using System.Numerics;
 using AmoebaSim.Core.Genetics;
+using AmoebaSim.Core.Primitives;
+using AmoebaSim.Core.Simulation;
+using AmoebaSim.Core.Spatial;
 
-namespace AmoebaSim.Desktop
+namespace AmoebaSim.Core.Organisms
 {
     public enum Attributes
     {
@@ -18,34 +21,26 @@ namespace AmoebaSim.Desktop
         SMELLDIST = 5
     }
 
-    public class Organism
+    public sealed class Amoeba : ISpatialEntity
     {
-        private static int MUTATION_PROBABILITY = 10; //read chances as 1 in MUTATION_PROBABILITY
-
-        public static bool IsNotAlive(Organism o)
+        public static bool IsNotAlive(Amoeba o)
         {
             return !o.IsAlive;
         }
 
         private Genome<IntegerGene> genome;
-        private int x, y, plantCount;
+        private int plantCount;
         private Vector2 direction;
         private Point targ;
+        private Point loc;
         private bool bAlive;
+        private EntityId _id;
 
-        private Timer lifeTimer, switchDirTimer;
+        //private Timer lifeTimer, switchDirTimer;
 
-        public int X
-        {
-            get { return x; }
-            set { x = value; }
-        }
+        public int X => loc.X;
 
-        public int Y
-        {
-            get { return y; }
-            set { y = value; }
-        }
+        public int Y => loc.Y;
 
         public int R
         {
@@ -101,17 +96,15 @@ namespace AmoebaSim.Desktop
             set
             {
                 targ = value;
-                direction = new Vector2(targ.X - x, targ.Y - y);
-                direction.Normalize();
-
-                switchDirTimer.Stop();
-                switchDirTimer.Start();
+                direction = new Vector2(targ.X - X, targ.Y - Y);
+                direction = Vector2.Normalize(direction);
             }
         }
 
         public bool IsAlive
         {
             get { return bAlive; }
+            set {  bAlive = value; }
         }
 
         public bool IsInHeat
@@ -119,8 +112,25 @@ namespace AmoebaSim.Desktop
             get { return PlantsEaten >= FoodNeededToReproduce; }
         }
 
-        public Organism()
+        #region ISpatialEntity
+
+        public EntityId Id => _id;
+
+        public Point Position => loc;
+
+        public int Radius => R;
+
+        public SpatialBounds Bounds => SpatialBounds.Around(Position, Radius);
+
+        public SpatialBounds PerceptionBounds => SpatialBounds.Around(Position,
+            Math.Max(Radius, Math.Max(ViewDistance, SmellDistance)));
+
+        public SpatialEntityKind Kind => SpatialEntityKind.Amoeba;
+
+        #endregion
+        public Amoeba(EntityId id)
         {
+            _id = id;
             genome = new Genome<IntegerGene>(Enum.GetNames(typeof(Attributes)).Length);
 
             #region gene parameters
@@ -155,35 +165,23 @@ namespace AmoebaSim.Desktop
             genome.Genes[5].Step = 5;
             #endregion
 
-            x = 0;
-            y = 0;
+            loc = new Point(0, 0);
             R = 1;
 
             plantCount = 0;
 
             bAlive = true;
-
-            lifeTimer = new Timer(60000);
-            lifeTimer.Elapsed += new ElapsedEventHandler(lifeTimer_Elapsed);
-            lifeTimer.Enabled = true;
-
-            switchDirTimer = new Timer(Main.Rand.Next(5000,15000));
-            switchDirTimer.Elapsed += new ElapsedEventHandler(switchDirTimer_Elapsed);
-            switchDirTimer.Enabled = true;
-
-            switchDirTimer_Elapsed(this, null);
         }
 
-        public Organism(int xVal, int yVal, int radius)
-            : this()
+        public Amoeba(EntityId id, int xVal, int yVal, int radius)
+            : this(id)
         {
-            x = xVal;
-            y = yVal;
+            loc = new Point(xVal, yVal);
             R = radius;
         }
 
-        public Organism(int xVal, int yVal, int radius, int speed, int viewDist, int numOffspring, int foodToReproduce, int smellDist)
-            : this(xVal, yVal, radius)
+        public Amoeba(EntityId id, int xVal, int yVal, int radius, int speed, int viewDist, int numOffspring, int foodToReproduce, int smellDist)
+            : this(id, xVal, yVal, radius)
         {
             Speed = speed;
             ViewDistance = viewDist;
@@ -192,12 +190,11 @@ namespace AmoebaSim.Desktop
             SmellDistance = smellDist;
         }
 
-        public Organism(Organism o)
-            : this()
+        public Amoeba(EntityId id, Amoeba o)
+            : this(id)
         {
             genome = new Genome<IntegerGene>(o.genome);
-            x = o.x;
-            y = o.y;
+            loc = new Point(o.X, o.Y);
         }
 
         public override string ToString()
@@ -205,42 +202,53 @@ namespace AmoebaSim.Desktop
             return genome.ToString();
         }
 
-        private void lifeTimer_Elapsed(object sender, ElapsedEventArgs e)
+        internal void Move(AmoebaSimContext context)
         {
-            bAlive = false;
-        }
-
-        void switchDirTimer_Elapsed(object sender, ElapsedEventArgs e)
-        {
-            targ.X = Main.Rand.Next(Main.BACKBUFFER_WIDTH);
-            targ.Y = Main.Rand.Next(Main.BACKBUFFER_HEIGHT);
-
-            direction = new Vector2(targ.X - x, targ.Y - y);
-
-            direction.Normalize();
-        }
-
-        public void Update()
-        {
-            x += (int)Math.Round(Speed * direction.X);
-            if (x > Main.BACKBUFFER_WIDTH || x < 0)
+            loc.X += (int)Math.Round(Speed * direction.X);
+            if (X > context.WorldWidth || X < 0)
                 direction.X = -direction.X;
 
-            y += (int)Math.Round(Speed * direction.Y);
-            if (y > Main.BACKBUFFER_HEIGHT || y < 0)
+            loc.Y += (int)Math.Round(Speed * direction.Y);
+            if (Y > context.WorldHeight || Y < 0)
                 direction.Y = -direction.Y;
         }
 
-        public int InteractsWithPlant(Plant p)
+        private double ageSeconds = 0;
+        private double directionTimerSeconds;
+        private double nextDirectionChangeSeconds;
+
+        internal void Update(double deltaSeconds, AmoebaSimContext context)
         {
-            Vector2 vec = new Vector2(x - p.Location.X, y - p.Location.Y);
+            ageSeconds += deltaSeconds;
+
+            if (ageSeconds >= context.Config.AmoebaLifeSpan.TotalSeconds)
+            {
+                IsAlive = false;
+                return;
+            }
+
+            directionTimerSeconds += deltaSeconds;
+            if (directionTimerSeconds >= nextDirectionChangeSeconds)
+            {
+                Target = new Point(context.Random.Next(context.WorldWidth),
+                    context.Random.Next(context.WorldHeight));
+                directionTimerSeconds = 0;
+                nextDirectionChangeSeconds = context.Random.Next(5, 15);
+            }
+
+            Move(context);
+        }
+
+        internal int InteractsWithPlant(Plant p, AmoebaSimContext context)
+        {
+            Vector2 vec = new Vector2(X - p.Location.X, Y - p.Location.Y);
 
             int ret = 0; //0 means no interaction
 
             if (vec.Length() > ViewDistance + p.Radius
                 && vec.Length() <= SmellDistance + p.Radius)
             {
-                Random r = new Random((int)DateTime.Now.Ticks);
+                Random r = context.Random;
                 int num = r.Next(SmellDistance + p.Radius);
                 if (num > vec.Length())
                     if (r.Next(5) == 1)
@@ -250,63 +258,63 @@ namespace AmoebaSim.Desktop
             if (vec.Length() <= ViewDistance + p.Radius)
             {
                 ret++; //1 means the plant can be seen
-                if (vec.Length() <= R + p.Radius)
+                if (vec.Length() <= Radius + p.Radius)
                     ret++; //2 means the plant is being touched
             }
 
             return ret;
         }
 
-        public int InteractsWithOrganism(Organism o)
+        internal int InteractsWithOrganism(Amoeba o, AmoebaSimContext context)
         {
-            Vector2 vec = new Vector2(x - o.X, y - o.Y);
+            Vector2 vec = new Vector2(X - o.X, Y - o.Y);
 
             int ret = 0; //0 means no interaction
 
-            if (vec.Length() > ViewDistance + o.R
-                && vec.Length() <= SmellDistance + o.SmellDistance)
+            if (vec.Length() > ViewDistance + o.Radius
+                && vec.Length() <= SmellDistance + o.Radius)
             {
-                Random r = new Random((int)DateTime.Now.Ticks);
-                int num = r.Next(SmellDistance + o.SmellDistance);
+                Random r = context.Random;
+                int num = r.Next(SmellDistance + o.Radius);
                 if (num > vec.Length())
                     if (r.Next(5) == 1)
                         return 1;
             }
 
-            if (vec.Length() <= ViewDistance + o.R)
+            if (vec.Length() <= ViewDistance + o.Radius)
             {
                 ret++; //1 means the organism can be seen
-                if (vec.Length() <= R + o.R)
+                if (vec.Length() <= Radius + o.Radius)
                     ret++; //2 means the organism is being touched
             }
 
             return ret;
         }
 
-        public List<Organism> Reproduce()
+        internal List<Amoeba> Reproduce(AmoebaSimContext context)
         {
-            List<Organism> children = new List<Organism>();
+            List<Amoeba> children = new List<Amoeba>();
             for (int i = 0; i < NumberOfOffspring; i++)
             {
-                Organism o = new Organism(this);
-                o.genome.MutateAll(MUTATION_PROBABILITY);
+                Amoeba o = new Amoeba(context.NextEntityId(),this);
+                o.genome.MutateAll(context.Config.MutationProbability, context.Random);
                 children.Add(o);
             }
 
             return children;
         }
 
-        public List<Organism> Reproduce(Organism o)
+        internal List<Amoeba> Reproduce(Amoeba o, AmoebaSimContext context)
         {
-            Genome<IntegerGene> newGenome = genome.Crossover(o.genome);
-            List<Organism> children = new List<Organism>();
+            Genome<IntegerGene> newGenome = genome.Crossover(o.genome, context.Random);
+            List<Amoeba> children = new List<Amoeba>();
             int numOffspring = (int)newGenome.Genes[(int)Attributes.NUMOFFSPRING].Value;
 
             for (int i = 0; i < numOffspring; i++)
             {
-                Organism norg = new Organism(this);
-                norg.genome = genome.Crossover(o.genome);
-                norg.genome.MutateAll(MUTATION_PROBABILITY);
+                Amoeba norg = new Amoeba(context.NextEntityId(), this);
+                norg.genome = genome.Crossover(o.genome, context.Random);
+                norg.genome.MutateAll(context.Config.MutationProbability, context.Random);
                 children.Add(norg);
             }
 
